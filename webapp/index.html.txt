@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Карта районов СПб</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script src="https://api-maps.yandex.ru/2.1/?apikey=fedf8d4a-3370-4b98-b0ae-4ffc96f220db&lang=ru_RU"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body, html {
+            height: 100%;
+            width: 100%;
+            overflow: hidden;
+        }
+        
+        #map {
+            width: 100%;
+            height: 100%;
+        }
+        
+        .category-panel {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: white;
+            border-radius: 30px;
+            padding: 12px 20px;
+            display: flex;
+            gap: 15px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+            z-index: 1000;
+            background: rgba(255,255,255,0.95);
+        }
+        
+        .category-btn {
+            width: 60px;
+            height: 60px;
+            border-radius: 30px;
+            border: none;
+            font-size: 28px;
+            cursor: pointer;
+            transition: transform 0.2s;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+        
+        .category-btn:hover {
+            transform: scale(1.1);
+        }
+        
+        .category-btn.selected {
+            border: 4px solid #007aff;
+            transform: scale(1.1);
+        }
+        
+        .category-btn.dtp { background: #DB4437; color: white; }
+        .category-btn.fire { background: #FF9800; color: white; }
+        .category-btn.utility { background: #4285F4; color: white; }
+        .category-btn.crime { background: #0F9D58; color: white; }
+        .category-btn.other { background: #9C27B0; color: white; }
+        
+        .hint {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            background: rgba(0,0,0,0.7);
+            color: white;
+            padding: 10px 20px;
+            border-radius: 20px;
+            font-size: 14px;
+            z-index: 1000;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+    <div id="map"></div>
+    
+    <div class="hint" id="hint">
+        👆 Выберите категорию и нажмите на карту
+    </div>
+    
+    <div class="category-panel">
+        <button class="category-btn dtp" data-category="dtp">🚗</button>
+        <button class="category-btn fire" data-category="fire">🔥</button>
+        <button class="category-btn utility" data-category="utility">💧</button>
+        <button class="category-btn crime" data-category="crime">🚔</button>
+        <button class="category-btn other" data-category="other">📌</button>
+    </div>
+
+    <script>
+        // Инициализация Telegram WebApp
+        const tg = window.Telegram.WebApp;
+        tg.expand();
+        tg.ready();
+        
+        let map;
+        let selectedCategory = null;
+        
+        // Категории
+        const categories = {
+            'dtp': { name: 'ДТП', emoji: '🚗', color: '#DB4437' },
+            'fire': { name: 'Пожар', emoji: '🔥', color: '#FF9800' },
+            'utility': { name: 'Коммунальная авария', emoji: '💧', color: '#4285F4' },
+            'crime': { name: 'Преступление', emoji: '🚔', color: '#0F9D58' },
+            'other': { name: 'Другое', emoji: '📌', color: '#9C27B0' }
+        };
+        
+        // Инициализация карты
+        ymaps.ready(() => {
+            map = new ymaps.Map('map', {
+                center: [59.93, 30.31], // Санкт-Петербург
+                zoom: 11,
+                controls: ['zoomControl']
+            });
+            
+            // Загружаем границы районов (позже добавим GeoJSON)
+            // loadDistricts();
+            
+            // Обработка клика по карте
+            map.events.add('click', (e) => {
+                if (!selectedCategory) {
+                    tg.showAlert('Сначала выберите категорию происшествия!');
+                    return;
+                }
+                
+                const coords = e.get('coords');
+                showConfirmDialog(coords);
+            });
+        });
+        
+        // Выбор категории
+        document.querySelectorAll('.category-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.category-btn').forEach(b => b.classList.remove('selected'));
+                btn.classList.add('selected');
+                selectedCategory = btn.dataset.category;
+                
+                tg.HapticFeedback.impactOccurred('light');
+                
+                document.getElementById('hint').innerHTML = 
+                    `Выбрано: ${categories[selectedCategory].emoji} ${categories[selectedCategory].name}<br>👆 Нажмите на карту`;
+            });
+        });
+        
+        // Диалог подтверждения
+        function showConfirmDialog(coords) {
+            const category = categories[selectedCategory];
+            
+            tg.showPopup({
+                title: 'Добавить происшествие?',
+                message: `${category.emoji} ${category.name}\n\nКоординаты: ${coords[0].toFixed(4)}, ${coords[1].toFixed(4)}`,
+                buttons: [
+                    { id: 'cancel', type: 'destructive', text: 'Отмена' },
+                    { id: 'confirm', type: 'default', text: 'Добавить' }
+                ]
+            }, (buttonId) => {
+                if (buttonId === 'confirm') {
+                    sendMarkerToBot(coords);
+                }
+            });
+        }
+        
+        // Отправка метки в бот
+        function sendMarkerToBot(coords) {
+            const data = {
+                action: 'add_marker',
+                lat: coords[0],
+                lng: coords[1],
+                category: selectedCategory
+            };
+            
+            console.log('📤 Отправляю данные в бот:', data);
+            tg.sendData(JSON.stringify(data));
+            
+            tg.showPopup({
+                title: '✅ Метка отправлена!',
+                message: 'Спасибо! Происшествие появится после проверки.',
+                buttons: [{ type: 'close' }]
+            });
+            
+            // Сбрасываем выбор
+            document.querySelectorAll('.category-btn').forEach(b => b.classList.remove('selected'));
+            selectedCategory = null;
+            document.getElementById('hint').innerHTML = '👆 Выберите категорию и нажмите на карту';
+        }
+        
+        // Загрузка районов (будет позже)
+        function loadDistricts() {
+            // Здесь будет GeoJSON с границами районов
+            console.log('Загрузка районов...');
+        }
+    </script>
+</body>
+</html>
